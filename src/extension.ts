@@ -44,7 +44,16 @@ class TableFormatter implements DocumentFormattingEditProvider {
         const edits: TextEdit[] = [];
         for (const table of tables) {
             // TODO: Preserve original line endings and parse those to be able to emit the correct ones again
-            const dom = MarkDownDOM.parse(table.lines.join('\n'));
+            const source = table.lines.join('\n');
+            // markdown-dom treats every pipe as a cell boundary.
+            let marker = '\uE000';
+            while (source.includes(marker)) {
+                marker += '\uE000';
+            }
+            const protectedSource = source.replace(/\\(\\|\|)/g, (match, escaped) =>
+                escaped === '|' ? '\\' + marker : match
+            );
+            const dom = MarkDownDOM.parse(protectedSource);
             if (dom.blocks.length !== 1) {
                 // TODO: Report error to telemetry.
                 continue;
@@ -57,6 +66,11 @@ class TableFormatter implements DocumentFormattingEditProvider {
             }
 
             const { header, body } = block;
+            for (const row of [header, ...body]) {
+                for (let index = 0; index < row.length; index++) {
+                    row[index] = row[index].split(marker).join('|');
+                }
+            }
 
             // Pop the dash row if any.
             if (body[0].find(cell => cell.replace(/[- ]/g, '') === '')) {
